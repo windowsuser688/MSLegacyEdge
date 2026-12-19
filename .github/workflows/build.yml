@@ -1,0 +1,51 @@
+name: Build Legacy Edge
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release package
+        shell: pwsh
+        run: |
+          msbuild .\LegacyEdge.sln /restore /m `
+            /p:Configuration=Release `
+            /p:Platform=${{ matrix.platform }} `
+            /p:AppxBundle=Never `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxPackageSigningEnabled=false `
+            /p:GenerateAppxPackageOnBuild=true
+
+      - name: Stage developer installer
+        shell: pwsh
+        run: |
+          $platform = "${{ matrix.platform }}"
+          $msix = Get-ChildItem -Recurse -Filter "LegacyEdge_*_$platform.msix" |
+            Where-Object { $_.FullName -match "AppPackages" } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $msix) { throw "No $platform MSIX was produced." }
+          Write-Host "Package: $($msix.FullName)"
+          .\tools\BuildDeveloperInstall.ps1 `
+            -PackagePath $msix.FullName `
+            -DependencyDirectory (Join-Path $msix.DirectoryName "Dependencies") `
+            -OutputDirectory ".\dist\LegacyEdge-$platform-DeveloperInstall" `
+            -ReplaceOutput
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegacyEdge-${{ matrix.platform }}-DeveloperInstall
+          path: dist/LegacyEdge-${{ matrix.platform }}-DeveloperInstall
