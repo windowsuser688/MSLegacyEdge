@@ -574,14 +574,13 @@ namespace LegacyEdge
         // Automatic interface scaling. The chrome (title strip, toolbar, bars,
         // download shelf) is laid out at a logical size inside UiScaleHost and
         // the popups (omnibox, Hub/settings, support infobar) get a matching
-        // ScaleTransform. A 1366x768 window is 100%; the factor follows the
-        // tighter of the two axes continuously, so the whole interface grows
-        // and shrinks with the window like a zoom. The floor keeps the title
-        // strip at least as tall as the system caption buttons (32px).
+        // ScaleTransform. Inverse scaling: at 1366x768 or larger the chrome is
+        // 100%; as the window gets smaller than that (on either axis) the
+        // chrome gets bigger, so small windows stay easy to read and hit.
         private const double UiScaleReferenceWidth = 1366d;
         private const double UiScaleReferenceHeight = 768d;
-        private const double UiScaleMinimum = 0.8d;
-        private const double UiScaleMaximum = 2.5d;
+        private const double UiScaleMinimum = 1.0d;
+        private const double UiScaleMaximum = 1.5d;
 
         private double ComputeAutoUiScale()
         {
@@ -589,7 +588,7 @@ namespace LegacyEdge
             var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
             var height = ActualHeight > 0 ? ActualHeight : Window.Current.Bounds.Height;
             if (width <= 0 || height <= 0) return _uiScale;
-            var raw = Math.Min(width / UiScaleReferenceWidth, height / UiScaleReferenceHeight);
+            var raw = Math.Max(UiScaleReferenceWidth / width, UiScaleReferenceHeight / height);
             return Math.Max(UiScaleMinimum, Math.Min(UiScaleMaximum, raw));
         }
 
