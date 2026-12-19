@@ -582,8 +582,8 @@ namespace LegacyEdge
         // smaller grows it. The factor uses window area (sqrt of the area
         // ratio) so resizing either axis counts. A maximized or full-screen
         // window is locked at 80%.
-        private const double UiScaleMaximized = 0.8d;
-        private const double UiScaleMinimum = 0.8d;
+        private const double UiScaleMaximized = 0.85d;
+        private const double UiScaleMinimum = 0.85d;
         private const double UiScaleMaximum = 1.5d;
         private double _uiScaleReferenceWidth;
         private double _uiScaleReferenceHeight;
