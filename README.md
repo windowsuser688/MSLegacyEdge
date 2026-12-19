@@ -17,6 +17,9 @@ content is rendered by EdgeHTML rather than Chromium or WebView2.
 This is a fork of Generalkidd's "LegacyEdge" project, if you
 want to find the original project, the link is [here.](https://github.com/Generalkidd/LegacyEdge)
 
+This fork includes a few more stuff included, including browser tab
+animations and automatic UI scaling.
+
 > [!WARNING]
 > EdgeHTML is retired and no longer receives browser security updates. Modern
 > websites may render incorrectly or fail entirely. Treat this project as a
