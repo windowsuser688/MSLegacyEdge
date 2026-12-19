@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="LegacyEdge/Assets/Square150x150Logo.scale-200.png" width="112" alt="Legacy Edge app icon">
+  <img src="LegacyEdge-src/Assets/Square150x150Logo.scale-200.png" width="112" alt="Legacy Edge app icon">
   <h1>MSLegacyEdge</h1>
   <p><strong>A faithful UWP recreation of Microsoft Edge Legacy, powered by the classic EdgeHTML WebView.</strong></p>
   <p>
