@@ -345,14 +345,27 @@ namespace LegacyEdge
                 : (dark ? Color.FromArgb(255, 65, 65, 65) : Color.FromArgb(255, 225, 225, 225));
             var pressed = dark ? Color.FromArgb(255, 80, 80, 80) : Color.FromArgb(255, 184, 184, 184);
 
-            TitleBar.Background = new SolidColorBrush(titleColor);
+            // Classic Edge (EdgeHTML 17+) title bar: host-backdrop acrylic, so
+            // the desktop behind the window shows through blurred. Only the
+            // strip itself and the system caption buttons go see-through; tabs
+            // and buttons keep their own backgrounds. Windows swaps in the
+            // solid FallbackColor when the window is inactive or when
+            // transparency effects / battery saver are on, like real Edge.
+            TitleBar.Background = new AcrylicBrush
+            {
+                BackgroundSource = AcrylicBackgroundSource.HostBackdrop,
+                TintColor = titleColor,
+                TintOpacity = isPrivate ? 0.75 : (dark ? 0.7 : 0.55),
+                FallbackColor = titleColor
+            };
             TabPreviewBar.Background = new SolidColorBrush(previewColor);
             TabPreviewEmptyText.Foreground = new SolidColorBrush(dark || isPrivate ? Color.FromArgb(220, 255, 255, 255) : Color.FromArgb(255, 90, 90, 90));
             NewTabButton.Foreground = new SolidColorBrush(foreground);
 
             var systemTitleBar = ApplicationView.GetForCurrentView().TitleBar;
-            systemTitleBar.ButtonBackgroundColor = titleColor;
-            systemTitleBar.ButtonInactiveBackgroundColor = titleColor;
+            // Transparent so the acrylic strip shows behind min/max/close.
+            systemTitleBar.ButtonBackgroundColor = Colors.Transparent;
+            systemTitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
             systemTitleBar.ButtonForegroundColor = foreground;
             systemTitleBar.ButtonInactiveForegroundColor = inactiveForeground;
             systemTitleBar.ButtonHoverBackgroundColor = hover;
@@ -581,7 +594,7 @@ namespace LegacyEdge
         // Making the window bigger shrinks the chrome below 100%; making it
         // smaller grows it. The factor uses window area (sqrt of the area
         // ratio) so resizing either axis counts. A maximized or full-screen
-        // window is locked at 80%.
+        // window is locked at 85%.
         private const double UiScaleMaximized = 0.85d;
         private const double UiScaleMinimum = 0.85d;
         private const double UiScaleMaximum = 1.5d;
