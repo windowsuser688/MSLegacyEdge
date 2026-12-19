@@ -246,6 +246,7 @@ namespace LegacyEdge
         private bool _printPreparing;
         private int _printOperationGeneration;
         private double _captionButtonsWidth = 138;
+        private double _uiScale = 1d;
         private bool IsDarkTheme => string.Equals(BrowserDataStore.AppTheme, "Dark", StringComparison.Ordinal);
 
         public MainPage()
@@ -320,8 +321,8 @@ namespace LegacyEdge
             var measured = titleBar.SystemOverlayRightInset;
             if (measured <= 0 && !ApplicationView.GetForCurrentView().IsFullScreenMode) measured = 138;
             _captionButtonsWidth = Math.Max(0, measured);
-            CaptionButtonsColumn.Width = new GridLength(_captionButtonsWidth);
-            if (_initialized) RebuildTabs();
+            CaptionButtonsColumn.Width = new GridLength(_captionButtonsWidth / _uiScale);
+            if (_initialized) RebuildTabs(true);
         }
 
         private void ApplyTitleBarTheme(bool isPrivate)
@@ -396,6 +397,7 @@ namespace LegacyEdge
             ++_pageLifecycleGeneration;
             if (_initialized) return;
             _initialized = true;
+            UpdateUiScale();
             ApplyWindowPrivacyChrome();
 
             _favorites = new ObservableCollection<BrowserItem>(BrowserDataStore.LoadFavorites());
@@ -556,12 +558,71 @@ namespace LegacyEdge
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            UpdateUiScale();
+            RelayoutChromeForWindowSize();
+        }
+
+        private void RelayoutChromeForWindowSize()
+        {
             UpdateAdaptiveChrome();
             PositionOmniboxPopup();
             PositionSidePane();
             PositionLegacySupportPopup();
-            RebuildTabs();
+            RebuildTabs(true);
         }
+
+        // Automatic interface scaling. The chrome (title strip, toolbar, bars,
+        // download shelf) is laid out at a logical size inside UiScaleHost and
+        // the popups (omnibox, Hub/settings, support infobar) get a matching
+        // ScaleTransform. A 1366x768 window is 100%; the factor follows the
+        // tighter of the two axes continuously, so the whole interface grows
+        // and shrinks with the window like a zoom. The floor keeps the title
+        // strip at least as tall as the system caption buttons (32px).
+        private const double UiScaleReferenceWidth = 1366d;
+        private const double UiScaleReferenceHeight = 768d;
+        private const double UiScaleMinimum = 0.8d;
+        private const double UiScaleMaximum = 2.5d;
+
+        private double ComputeAutoUiScale()
+        {
+            if (!BrowserDataStore.AutoScaleUi) return 1d;
+            var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
+            var height = ActualHeight > 0 ? ActualHeight : Window.Current.Bounds.Height;
+            if (width <= 0 || height <= 0) return _uiScale;
+            var raw = Math.Min(width / UiScaleReferenceWidth, height / UiScaleReferenceHeight);
+            return Math.Max(UiScaleMinimum, Math.Min(UiScaleMaximum, raw));
+        }
+
+        private bool UpdateUiScale()
+        {
+            if (TopChromeScaleHost == null) return false;
+            var scale = ComputeAutoUiScale();
+            var changed = Math.Abs(scale - _uiScale) > 0.001;
+            _uiScale = scale;
+            TopChromeScaleHost.Scale = scale;
+            BottomChromeScaleHost.Scale = scale;
+            ApplyPopupScale(OmniboxBorder);
+            ApplyPopupScale(SidePaneBorder);
+            ApplyPopupScale(LegacySupportBorder);
+            if (CaptionButtonsColumn != null) CaptionButtonsColumn.Width = new GridLength(_captionButtonsWidth / _uiScale);
+            return changed;
+        }
+
+        private void ApplyPopupScale(FrameworkElement popupRoot)
+        {
+            if (popupRoot == null) return;
+            var transform = popupRoot.RenderTransform as ScaleTransform;
+            if (transform == null)
+            {
+                transform = new ScaleTransform();
+                popupRoot.RenderTransform = transform;
+            }
+            transform.ScaleX = _uiScale;
+            transform.ScaleY = _uiScale;
+        }
+
+        // Height of the title strip in window pixels (with or without tab previews).
+        private double ScaledTitleStripHeight => (TabPreviewBar?.Visibility == Visibility.Visible ? 178d : 40d) * _uiScale;
 
         public void OpenExternalAddress(string address)
         {
@@ -971,7 +1032,7 @@ namespace LegacyEdge
 
         private BrowserTab FindTab(WebView view) => _tabs.FirstOrDefault(tab => tab.View == view);
 
-        private void RebuildTabs()
+        private void RebuildTabs(bool fromResize = false)
         {
             if (TabsPanel == null) return;
             if (_tabDragPointer != null)
@@ -987,11 +1048,16 @@ namespace LegacyEdge
 
             _tabRebuildDeferred = false;
             ++_tabDeferredRebuildGeneration;
-            TabsPanel.Children.Clear();
+            // Headers are reused per tab instead of recreated, so the panel's
+            // ChildrenTransitions (the same theme animations the flyouts use)
+            // only fire for tabs that were really opened, closed or moved.
             _tabHeaders.Clear();
             _tabDropCues.Clear();
+            foreach (var closed in _tabHeaderCache.Keys.Where(candidate => !_tabs.Contains(candidate)).ToList())
+                _tabHeaderCache.Remove(closed);
+            var orderedHeaders = new List<Border>(_tabs.Count);
             var setAsideControlsWidth = _windowIsPrivate ? 0 : 80;
-            var available = Math.Max(140, ActualWidth - setAsideControlsWidth - 40 - 40 - _captionButtonsWidth - 80);
+            var available = Math.Max(140, (ActualWidth / _uiScale) - setAsideControlsWidth - 40 - 40 - (_captionButtonsWidth / _uiScale) - 80);
             var pinnedCount = _tabs.Count(tab => tab.IsPinned);
             var regularCount = Math.Max(0, _tabs.Count - pinnedCount);
             var regularAvailable = Math.Max(140, available - (pinnedCount * 48));
@@ -1001,21 +1067,22 @@ namespace LegacyEdge
             var borderColor = IsDarkTheme ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(65, 0, 0, 0);
             var chromeText = IsDarkTheme ? Colors.White : Color.FromArgb(255, 27, 27, 27);
             var fallbackColor = IsDarkTheme ? Color.FromArgb(255, 196, 196, 196) : Color.FromArgb(255, 65, 65, 65);
-            var hoverBackground = IsDarkTheme ? Color.FromArgb(255, 51, 51, 51) : Color.FromArgb(255, 218, 218, 218);
 
             foreach (var tab in _tabs)
             {
                 var inactivePrivate = tab.IsPrivate && tab != _currentTab;
                 var tabText = inactivePrivate ? Colors.White : chromeText;
-                var header = new Border
+                if (!_tabHeaderCache.TryGetValue(tab, out Border header))
                 {
-                    Width = tab.IsPinned ? 48 : tabWidth,
-                    Height = 40,
-                    Background = tab == _currentTab ? new SolidColorBrush(activeBackground) : new SolidColorBrush(Colors.Transparent),
-                    BorderBrush = new SolidColorBrush(borderColor),
-                    BorderThickness = new Thickness(0, 0, 1, 0),
-                    Tag = tab
-                };
+                    header = CreateTabHeaderShell(tab);
+                    _tabHeaderCache[tab] = header;
+                }
+                header.Width = tab.IsPinned ? 48 : tabWidth;
+                header.Height = 40;
+                header.Background = tab == _currentTab ? new SolidColorBrush(activeBackground) : new SolidColorBrush(Colors.Transparent);
+                header.BorderBrush = new SolidColorBrush(borderColor);
+                header.BorderThickness = new Thickness(0, 0, 1, 0);
+                header.Tag = tab;
 
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
@@ -1103,30 +1170,6 @@ namespace LegacyEdge
                 };
                 Grid.SetColumnSpan(dropCue, 3);
 
-                header.Tapped += TabHeader_Tapped;
-                header.PointerPressed += TabHeader_PointerPressed;
-                header.PointerMoved += TabHeader_PointerMoved;
-                header.PointerReleased += TabHeader_PointerReleased;
-                header.PointerCanceled += TabHeader_PointerCanceled;
-                header.PointerCaptureLost += TabHeader_PointerCaptureLost;
-                header.PointerEntered += (sender, args) =>
-                {
-                    if (((FrameworkElement)sender).Tag != _currentTab &&
-                        (!_tabDragActive || ((FrameworkElement)sender).Tag != _tabDragTab))
-                    {
-                        var hoveredTab = (BrowserTab)((FrameworkElement)sender).Tag;
-                        var hoveredColor = hoveredTab.IsPrivate && !IsDarkTheme
-                            ? Color.FromArgb(255, 103, 72, 123)
-                            : hoverBackground;
-                        ((Border)sender).Background = new SolidColorBrush(hoveredColor);
-                    }
-                };
-                header.PointerExited += (sender, args) =>
-                {
-                    if (((FrameworkElement)sender).Tag != _currentTab &&
-                        (!_tabDragActive || ((FrameworkElement)sender).Tag != _tabDragTab))
-                        ((Border)sender).Background = new SolidColorBrush(Colors.Transparent);
-                };
                 ToolTipService.SetToolTip(header, string.IsNullOrWhiteSpace(tab.Address) ? tab.Title : tab.Address);
                 AutomationProperties.SetName(header, (tab == _currentTab ? "Selected tab, " : "Tab, ") + (tab.Title ?? "New tab"));
                 header.ContextFlyout = BuildTabContextMenu(tab);
@@ -1136,10 +1179,12 @@ namespace LegacyEdge
                 grid.Children.Add(close);
                 grid.Children.Add(dropCue);
                 header.Child = grid;
-                TabsPanel.Children.Add(header);
+                orderedHeaders.Add(header);
                 _tabHeaders[tab] = header;
                 _tabDropCues[tab] = dropCue;
             }
+
+            SyncTabsPanelChildren(orderedHeaders);
 
             if (TabPreviewBar?.Visibility == Visibility.Visible) RebuildTabPreviewCards(false);
         }
@@ -2737,8 +2782,8 @@ namespace LegacyEdge
                 var availableHeight = Math.Max(56, ActualHeight - origin.Y - reservedBottom);
                 OmniboxBorder.Width = AddressBarHost.ActualWidth;
                 OmniboxBorder.Height = double.NaN;
-                OmniboxBorder.MaxHeight = availableHeight;
-                OmniboxList.MaxHeight = Math.Max(48, availableHeight - 8);
+                OmniboxBorder.MaxHeight = availableHeight / _uiScale;
+                OmniboxList.MaxHeight = Math.Max(48, (availableHeight / _uiScale) - 8);
                 OmniboxPopup.HorizontalOffset = Math.Max(0, addressOrigin.X);
                 OmniboxPopup.VerticalOffset = Math.Max(0, origin.Y);
             }
@@ -3951,7 +3996,7 @@ namespace LegacyEdge
             if (!_hubExpanded && _hubPinned)
             {
                 var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
-                if (width < 562 + 560)
+                if (width < (562 * _uiScale) + 560)
                 {
                     ShowTransientStatus("Make the window wider to expand the pinned Hub.");
                     return;
@@ -3973,7 +4018,7 @@ namespace LegacyEdge
         private bool IsHubEffectivelyExpanded()
         {
             var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
-            return _hubExpanded && width >= 720;
+            return _hubExpanded && width / _uiScale >= 720;
         }
 
         private void ApplyHubExpansionVisual(bool expanded)
@@ -4008,13 +4053,13 @@ namespace LegacyEdge
         private bool CanDockHub()
         {
             var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
-            return width >= SidePaneBorder.Width + 560;
+            return width >= (SidePaneBorder.Width * _uiScale) + 560;
         }
 
         private double GetDockedPaneWidth()
         {
             return _hubPinned && SidePanePopup.IsOpen && HubPanel.Visibility == Visibility.Visible && CanDockHub()
-                ? SidePaneBorder.Width
+                ? SidePaneBorder.Width * _uiScale
                 : 0;
         }
 
@@ -4022,14 +4067,16 @@ namespace LegacyEdge
         {
             if (ContentArea == null) return;
             var dockedWidth = GetDockedPaneWidth();
-            var margin = new Thickness(0, 0, dockedWidth, 0);
+            // Chrome rows live in the scaled (logical) space; the page itself does not.
+            var chromeMargin = new Thickness(0, 0, dockedWidth / _uiScale, 0);
             foreach (FrameworkElement element in new FrameworkElement[]
             {
-                MainToolbar, FavoritesBar, FindBar, NoteBar, ReadAloudBar, PdfBar, ContentArea, DownloadShelf
+                MainToolbar, FavoritesBar, FindBar, NoteBar, ReadAloudBar, PdfBar, DownloadShelf
             })
             {
-                if (element != null) element.Margin = margin;
+                if (element != null) element.Margin = chromeMargin;
             }
+            ContentArea.Margin = new Thickness(0, 0, dockedWidth, 0);
 
             HubPinButton.IsEnabled = _hubPinned || CanDockHub();
             UpdateAdaptiveChrome();
@@ -4096,7 +4143,7 @@ namespace LegacyEdge
         private void UpdateSidePaneWidth()
         {
             if (SidePaneBorder == null) return;
-            var availableWidth = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
+            var availableWidth = (ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width) / _uiScale;
             var preferredWidth = SettingsPanel?.Visibility == Visibility.Visible ? 600 : (IsHubEffectivelyExpanded() ? 562 : 480);
             SidePaneBorder.Width = Math.Max(320, Math.Min(preferredWidth, Math.Max(320, availableWidth)));
         }
@@ -4141,9 +4188,9 @@ namespace LegacyEdge
             UpdateSidePaneWidth();
             EnsurePinnedHubFits();
             UpdateSettingsLayout(SidePaneBorder.Width);
-            var titleHeight = TabPreviewBar?.Visibility == Visibility.Visible ? 178d : 40d;
-            SidePaneBorder.Height = Math.Max(220, ActualHeight - titleHeight);
-            SidePanePopup.HorizontalOffset = Math.Max(0, ActualWidth - SidePaneBorder.Width);
+            var titleHeight = ScaledTitleStripHeight;
+            SidePaneBorder.Height = Math.Max(220, (ActualHeight - titleHeight) / _uiScale);
+            SidePanePopup.HorizontalOffset = Math.Max(0, ActualWidth - (SidePaneBorder.Width * _uiScale));
             SidePanePopup.VerticalOffset = titleHeight;
             ApplyHubPinLayout();
         }
@@ -4153,7 +4200,7 @@ namespace LegacyEdge
             if (LegacySupportBorder == null || ActualWidth <= 0 || ActualHeight <= 0) return;
             var availableWidth = Math.Max(320, ActualWidth - GetDockedPaneWidth());
             var horizontalMargin = availableWidth >= 700 ? 26d : 0d;
-            LegacySupportBorder.Width = Math.Max(320, availableWidth - (horizontalMargin * 2));
+            LegacySupportBorder.Width = Math.Max(320, availableWidth - (horizontalMargin * 2)) / _uiScale;
             LegacySupportPopup.HorizontalOffset = horizontalMargin;
             LegacySupportPopup.VerticalOffset = Math.Max(0, ActualHeight - GetDownloadShelfInset() - GetLegacySupportHeight());
         }
@@ -4161,13 +4208,13 @@ namespace LegacyEdge
         private double GetDownloadShelfInset()
         {
             if (DownloadShelf?.Visibility != Visibility.Visible) return 0;
-            return Math.Max(DownloadShelf.ActualHeight, DownloadShelf.MinHeight);
+            return Math.Max(DownloadShelf.ActualHeight, DownloadShelf.MinHeight) * _uiScale;
         }
 
         private double GetLegacySupportHeight()
         {
             if (LegacySupportBorder == null) return 0;
-            return Math.Max(LegacySupportBorder.ActualHeight, LegacySupportBorder.MinHeight);
+            return Math.Max(LegacySupportBorder.ActualHeight, LegacySupportBorder.MinHeight) * _uiScale;
         }
 
         private void BottomNotification_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -4183,7 +4230,7 @@ namespace LegacyEdge
 
         private void UpdateLegacySupportPopup()
         {
-            var chromeHeight = (TabPreviewBar?.Visibility == Visibility.Visible ? 178d : 40d) + 53d;
+            var chromeHeight = ScaledTitleStripHeight + (53d * _uiScale);
             var enoughHeight = DownloadShelf?.Visibility != Visibility.Visible ||
                 ActualHeight >= chromeHeight + GetDownloadShelfInset() + GetLegacySupportHeight() + 80d;
             LegacySupportPopup.IsOpen = BrowserDataStore.ShowLegacySupportNotice && !_isFullScreen && enoughHeight;
@@ -5992,6 +6039,7 @@ namespace LegacyEdge
             SearchProviderBox.SelectedValue = SearchProviderFromTemplate(BrowserDataStore.SearchTemplate);
             FavoritesBarToggle.IsOn = BrowserDataStore.ShowFavoritesBar;
             ShowHomeButtonToggle.IsOn = BrowserDataStore.ShowHomeButton;
+            AutoScaleUiToggle.IsOn = BrowserDataStore.AutoScaleUi;
             SearchSuggestionsToggle.IsOn = BrowserDataStore.ShowSearchSuggestions;
             AskDownloadToggle.IsOn = BrowserDataStore.AskWhatToDoWithEachDownload;
             LegacySupportNoticeToggle.IsOn = BrowserDataStore.ShowLegacySupportNotice;
@@ -6105,6 +6153,9 @@ namespace LegacyEdge
             BrowserDataStore.SearchTemplate = search;
             BrowserDataStore.ShowFavoritesBar = FavoritesBarToggle.IsOn;
             BrowserDataStore.ShowHomeButton = ShowHomeButtonToggle.IsOn;
+            var autoScaleChanged = BrowserDataStore.AutoScaleUi != AutoScaleUiToggle.IsOn;
+            BrowserDataStore.AutoScaleUi = AutoScaleUiToggle.IsOn;
+            if (autoScaleChanged && UpdateUiScale()) RelayoutChromeForWindowSize();
             BrowserDataStore.ShowSearchSuggestions = SearchSuggestionsToggle.IsOn;
             BrowserDataStore.AskWhatToDoWithEachDownload = AskDownloadToggle.IsOn;
             BrowserDataStore.ShowLegacySupportNotice = LegacySupportNoticeToggle.IsOn;
@@ -6147,7 +6198,7 @@ namespace LegacyEdge
         {
             if (HomeButton == null || ToolbarSpacerColumn == null) return;
             var windowWidth = widthOverride ?? (ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width);
-            var width = Math.Max(320, windowWidth - (widthOverride.HasValue ? 0 : GetDockedPaneWidth()));
+            var width = Math.Max(320, windowWidth - (widthOverride.HasValue ? 0 : GetDockedPaneWidth())) / _uiScale;
 
             var showHome = BrowserDataStore.ShowHomeButton;
             HomeButton.Visibility = showHome ? Visibility.Visible : Visibility.Collapsed;

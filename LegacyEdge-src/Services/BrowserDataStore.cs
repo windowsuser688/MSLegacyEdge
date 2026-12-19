@@ -62,6 +62,12 @@ namespace LegacyEdge.Services
             set => Settings.Values["ShowHomeButton"] = value;
         }
 
+        public static bool AutoScaleUi
+        {
+            get => ReadBool("AutoScaleUi", true);
+            set => Settings.Values["AutoScaleUi"] = value;
+        }
+
         public static void RecoverHomeButtonAfterChromeFix()
         {
             const string migrationKey = "ChromeStabilityHomeRecoveryV1";

@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:primitives="using:Windows.UI.Xaml.Controls.Primitives"
+    xmlns:controls="using:LegacyEdge.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
@@ -74,16 +75,23 @@
     <Grid x:Name="LayoutRoot" Background="{ThemeResource EdgeElevatedSurfaceBrush}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="53" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <!-- Holds prepared print visuals behind the browser UI while PrintDocument owns them. -->
-    <Canvas x:Name="PrintCanvas" Grid.RowSpan="7" Canvas.ZIndex="-100" Width="0" Height="0" IsHitTestVisible="False" />
+    <Canvas x:Name="PrintCanvas" Grid.RowSpan="3" Canvas.ZIndex="-100" Width="0" Height="0" IsHitTestVisible="False" />
+
+    <!-- Browser chrome is laid out at a logical size and scaled to the window (see UiScaleHost). -->
+    <controls:UiScaleHost x:Name="TopChromeScaleHost" Grid.Row="0">
+    <Grid x:Name="TopChrome">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="53" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
 
     <!-- Final EdgeHTML Edge title strip with tab-set-aside controls and square tabs. -->
     <Grid x:Name="TitleBar" Grid.Row="0" Background="{ThemeResource EdgeTitleBarBrush}">
@@ -123,7 +131,14 @@
           </Button>
         </StackPanel>
         <ScrollViewer x:Name="TabsScroller" Grid.Column="1" Height="40" HorizontalAlignment="Left" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ViewChanged="TabsScroller_ViewChanged">
-          <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
+          <StackPanel x:Name="TabsPanel" Orientation="Horizontal">
+            <StackPanel.ChildrenTransitions>
+              <TransitionCollection>
+                <EntranceThemeTransition FromHorizontalOffset="0" FromVerticalOffset="40" IsStaggeringEnabled="False" />
+                <RepositionThemeTransition IsStaggeringEnabled="False" />
+              </TransitionCollection>
+            </StackPanel.ChildrenTransitions>
+          </StackPanel>
         </ScrollViewer>
         <Button x:Name="NewTabButton" Grid.Column="2" Width="40" Height="40" Content="&#xE710;" Style="{StaticResource ChromeButtonStyle}" FontSize="17" ToolTipService.ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab" Click="NewTab_Click" />
         <Button x:Name="TabPreviewToggleButton" Grid.Column="3" Width="40" Height="40" Content="&#xE70D;" Style="{StaticResource ChromeButtonStyle}" FontSize="14" ToolTipService.ToolTip="Show tab previews" AutomationProperties.AutomationId="TabPreviewToggleButton" AutomationProperties.Name="Show tab previews" Click="ShowTabs_Click" />
@@ -426,7 +441,10 @@
       </Grid>
     </Border>
 
-    <Grid x:Name="ContentArea" Grid.Row="5" Background="{ThemeResource EdgeElevatedSurfaceBrush}">
+    </Grid>
+    </controls:UiScaleHost>
+
+    <Grid x:Name="ContentArea" Grid.Row="1" Background="{ThemeResource EdgeElevatedSurfaceBrush}">
       <Grid x:Name="BrowserSurface">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -461,7 +479,8 @@
     </Grid>
 
     <!-- Legacy Edge download tray. Closing it hides status without canceling the transfer. -->
-    <Border x:Name="DownloadShelf" Grid.Row="6" MinHeight="72" Background="{ThemeResource EdgeToolbarBrush}" BorderBrush="{ThemeResource EdgeDividerBrush}" BorderThickness="0,1,0,0" Visibility="Collapsed" SizeChanged="BottomNotification_SizeChanged">
+    <controls:UiScaleHost x:Name="BottomChromeScaleHost" Grid.Row="2">
+    <Border x:Name="DownloadShelf" MinHeight="72" Background="{ThemeResource EdgeToolbarBrush}" BorderBrush="{ThemeResource EdgeDividerBrush}" BorderThickness="0,1,0,0" Visibility="Collapsed" SizeChanged="BottomNotification_SizeChanged">
       <Grid x:Name="DownloadShelfLayout">
         <Grid.RowDefinitions>
           <RowDefinition Height="*" />
@@ -487,6 +506,7 @@
         <ProgressBar x:Name="DownloadShelfProgress" Grid.RowSpan="2" Grid.ColumnSpan="3" Height="3" VerticalAlignment="Bottom" Minimum="0" Maximum="100" Foreground="{StaticResource EdgeBlueBrush}" Visibility="Collapsed" />
       </Grid>
     </Border>
+    </controls:UiScaleHost>
 
     <!-- Popup keeps address suggestions above the native-windowed EdgeHTML surface. -->
     <Popup x:Name="OmniboxPopup" IsLightDismissEnabled="False">
@@ -819,6 +839,9 @@
                   <TextBlock Text="Advanced" FontSize="24" FontWeight="SemiLight" Margin="0,0,54,2" />
                   <TextBlock Text="Home button" Style="{StaticResource SettingsSectionHeaderStyle}" />
                   <ToggleSwitch x:Name="ShowHomeButtonToggle" Header="Show the home button" OnContent="On" OffContent="Off" Toggled="SettingsToggle_Toggled" />
+                  <TextBlock Text="Interface size" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                  <ToggleSwitch x:Name="AutoScaleUiToggle" Header="Scale the browser interface with the window size" OnContent="On" OffContent="Off" Toggled="SettingsToggle_Toggled" />
+                  <TextBlock Text="Toolbars, tabs and panes grow on large windows and shrink on small ones. Web pages keep their own zoom." Style="{StaticResource SettingsDescriptionStyle}" Margin="0,5,0,0" />
                   <TextBlock Text="Home page" Style="{StaticResource SettingsLabelStyle}" Margin="0,14,0,6" />
                   <TextBox x:Name="HomePageBox" PlaceholderText="https://example.com" LostFocus="SettingsTextBox_LostFocus" />
 

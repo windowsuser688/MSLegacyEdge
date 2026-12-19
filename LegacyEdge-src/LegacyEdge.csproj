@@ -36,6 +36,8 @@
   <ItemGroup>
     <Compile Include="App.xaml.cs"><DependentUpon>App.xaml</DependentUpon></Compile>
     <Compile Include="MainPage.xaml.cs"><DependentUpon>MainPage.xaml</DependentUpon></Compile>
+    <Compile Include="MainPage.TabAnimations.cs"><DependentUpon>MainPage.xaml</DependentUpon></Compile>
+    <Compile Include="Controls\UiScaleHost.cs" />
     <Compile Include="Models\BrowserItem.cs" />
     <Compile Include="Models\DownloadItem.cs" />
     <Compile Include="Models\OmniboxSuggestion.cs" />
