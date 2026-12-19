@@ -1,6 +1,6 @@
 <div align="center">
   <img src="LegacyEdge/Assets/Square150x150Logo.scale-200.png" width="112" alt="Legacy Edge app icon">
-  <h1>Legacy Edge</h1>
+  <h1>MSLegacyEdge</h1>
   <p><strong>A faithful UWP recreation of Microsoft Edge Legacy, powered by the classic EdgeHTML WebView.</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 and 11">
@@ -10,9 +10,11 @@
   </p>
 </div>
 
-Legacy Edge recreates the Windows 10-era Microsoft Edge interface in C# and
+MSLegacyEdge recreates the Windows 10-era Microsoft Edge interface in C# and
 XAML. It uses the operating system's `Windows.UI.Xaml.Controls.WebView`, so web
 content is rendered by EdgeHTML rather than Chromium or WebView2.
+This is a fork of Generalkidd's "LegacyEdge" project, if you
+want to find the original project, the link is [here.](https://github.com/Generalkidd/LegacyEdge)
 
 > [!WARNING]
 > EdgeHTML is retired and no longer receives browser security updates. Modern
