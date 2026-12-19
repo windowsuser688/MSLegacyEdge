@@ -13,6 +13,7 @@
 MSLegacyEdge recreates the Windows 10-era Microsoft Edge interface in C# and
 XAML. It uses the operating system's `Windows.UI.Xaml.Controls.WebView`, so web
 content is rendered by EdgeHTML rather than Chromium or WebView2.
+
 This is a fork of Generalkidd's "LegacyEdge" project, if you
 want to find the original project, the link is [here.](https://github.com/Generalkidd/LegacyEdge)
 
