@@ -247,6 +247,7 @@ namespace LegacyEdge
         private int _printOperationGeneration;
         private double _captionButtonsWidth = 138;
         private double _uiScale = 1d;
+        private double _captionButtonsHeight = 32d;
         private bool IsDarkTheme => string.Equals(BrowserDataStore.AppTheme, "Dark", StringComparison.Ordinal);
 
         public MainPage()
@@ -321,7 +322,9 @@ namespace LegacyEdge
             var measured = titleBar.SystemOverlayRightInset;
             if (measured <= 0 && !ApplicationView.GetForCurrentView().IsFullScreenMode) measured = 138;
             _captionButtonsWidth = Math.Max(0, measured);
+            if (titleBar.Height > 0) _captionButtonsHeight = titleBar.Height;
             CaptionButtonsColumn.Width = new GridLength(_captionButtonsWidth / _uiScale);
+            if (TitleStripRow != null) TitleStripRow.Height = new GridLength(Math.Max(40d, _captionButtonsHeight / _uiScale));
             if (_initialized) RebuildTabs(true);
         }
 
@@ -574,13 +577,16 @@ namespace LegacyEdge
         // Automatic interface scaling. The chrome (title strip, toolbar, bars,
         // download shelf) is laid out at a logical size inside UiScaleHost and
         // the popups (omnibox, Hub/settings, support infobar) get a matching
-        // ScaleTransform. Inverse scaling: at 1366x768 or larger the chrome is
-        // 100%; as the window gets smaller than that (on either axis) the
-        // chrome gets bigger, so small windows stay easy to read and hit.
-        private const double UiScaleReferenceWidth = 1366d;
-        private const double UiScaleReferenceHeight = 768d;
-        private const double UiScaleMinimum = 1.0d;
+        // ScaleTransform. Each window's opening (non-maximized) size is 100%.
+        // Making the window bigger shrinks the chrome below 100%; making it
+        // smaller grows it. The factor uses window area (sqrt of the area
+        // ratio) so resizing either axis counts. A maximized or full-screen
+        // window is locked at 50%.
+        private const double UiScaleMaximized = 0.5d;
+        private const double UiScaleMinimum = 0.5d;
         private const double UiScaleMaximum = 1.5d;
+        private double _uiScaleReferenceWidth;
+        private double _uiScaleReferenceHeight;
 
         private double ComputeAutoUiScale()
         {
@@ -588,7 +594,16 @@ namespace LegacyEdge
             var width = ActualWidth > 0 ? ActualWidth : Window.Current.Bounds.Width;
             var height = ActualHeight > 0 ? ActualHeight : Window.Current.Bounds.Height;
             if (width <= 0 || height <= 0) return _uiScale;
-            var raw = Math.Max(UiScaleReferenceWidth / width, UiScaleReferenceHeight / height);
+            if (IsWindowMaximized(width, height)) return UiScaleMaximized;
+            if (_uiScaleReferenceWidth <= 0 || _uiScaleReferenceHeight <= 0)
+            {
+                // Remember the opening size of this window as its 100% point.
+                // A window that opens maximized gets its reference the first
+                // time it is restored.
+                _uiScaleReferenceWidth = width;
+                _uiScaleReferenceHeight = height;
+            }
+            var raw = Math.Sqrt((_uiScaleReferenceWidth * _uiScaleReferenceHeight) / (width * height));
             return Math.Max(UiScaleMinimum, Math.Min(UiScaleMaximum, raw));
         }
 
@@ -604,7 +619,33 @@ namespace LegacyEdge
             ApplyPopupScale(SidePaneBorder);
             ApplyPopupScale(LegacySupportBorder);
             if (CaptionButtonsColumn != null) CaptionButtonsColumn.Width = new GridLength(_captionButtonsWidth / _uiScale);
+            // Below ~80% the 40px strip would be shorter than the system
+            // min/max/close buttons; grow the strip (tabs stay bottom-aligned
+            // on the toolbar) so the caption buttons never cover the toolbar.
+            if (TitleStripRow != null) TitleStripRow.Height = new GridLength(Math.Max(40d, _captionButtonsHeight / _uiScale));
             return changed;
+        }
+
+        // UWP has no IsMaximized, so compare the window with the screen: a
+        // maximized window spans the full screen width and all of its height
+        // except the taskbar.
+        private static bool IsWindowMaximized(double width, double height)
+        {
+            try
+            {
+                var view = ApplicationView.GetForCurrentView();
+                if (view.IsFullScreenMode) return true;
+                var display = DisplayInformation.GetForCurrentView();
+                var pixelsPerView = display.RawPixelsPerViewPixel > 0 ? display.RawPixelsPerViewPixel : 1d;
+                var screenWidth = display.ScreenWidthInRawPixels / pixelsPerView;
+                var screenHeight = display.ScreenHeightInRawPixels / pixelsPerView;
+                if (screenWidth <= 0 || screenHeight <= 0) return false;
+                return width >= screenWidth - 16 && height >= screenHeight - 160;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void ApplyPopupScale(FrameworkElement popupRoot)
@@ -621,7 +662,8 @@ namespace LegacyEdge
         }
 
         // Height of the title strip in window pixels (with or without tab previews).
-        private double ScaledTitleStripHeight => (TabPreviewBar?.Visibility == Visibility.Visible ? 178d : 40d) * _uiScale;
+        private double ScaledTitleStripHeight =>
+            ((TitleStripRow?.Height.Value ?? 40d) + (TabPreviewBar?.Visibility == Visibility.Visible ? 138d : 0d)) * _uiScale;
 
         public void OpenExternalAddress(string address)
         {
